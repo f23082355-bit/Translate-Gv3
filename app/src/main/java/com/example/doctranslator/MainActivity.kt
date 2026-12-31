@@ -215,10 +215,31 @@ class MainActivity : Activity() {
     private var lastDelivery = 0L
     private val kept = LinkedHashMap<String, String>()   // آدرس blob -> محتوای آن
 
+    /** آیا متن docx دریافتی با متن فایل ارسالی یکی است؟ */
+    private fun sameText(bytes: ByteArray): Boolean = runCatching {
+        fun text(f: File) = java.util.zip.ZipFile(f).use { z ->
+            val xml = z.getInputStream(z.getEntry("word/document.xml")).bufferedReader().readText()
+            Regex("<w:t(?: [^>]*)?>([^<]*)</w:t>").findAll(xml).joinToString("") { it.groupValues[1] }
+        }
+        val got = File(cacheDir, "check.docx").apply { writeBytes(bytes) }
+        val original = text(upload!!)
+        original.isNotBlank() && text(got) == original
+    }.getOrDefault(false)
+
     /** فایل دریافت‌شده را به فرمت خواسته‌شده تبدیل و ذخیره می‌کند */
     private fun deliver(bytes: ByteArray) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastDelivery < 4000) return     // یک کلیک ممکن است از دو مسیر برسد
+        when {
+            upload?.readBytes()?.contentEquals(bytes) == true -> {
+                status.text = "این فایل اصلی بود، نه ترجمه. دوباره Download translation را بزنید."
+                return
+            }
+            upload?.extension == "docx" && sameText(bytes) -> {
+                status.text = "گوگل متن را ترجمه‌نشده برگرداند. صفحه را برگردید و دوباره «ترجمه» را بزنید."
+                return
+            }
+        }
         lastDelivery = now
         status.text = "در حال ساخت خروجی..."
             val same = upload?.extension.orEmpty()
@@ -251,7 +272,11 @@ class MainActivity : Activity() {
         fun fail(url: String, message: String) = runOnUiThread {
             status.text = "در حال دریافت فایل ترجمه‌شده..."
             web.postDelayed({
-                val data = kept[url] ?: kept.values.lastOrNull()
+                val original = upload?.readBytes()
+                // فقط فایلی که با فایل ارسالی فرق دارد پذیرفته می‌شود
+                val data = kept[url] ?: kept.values.lastOrNull {
+                    original == null || !Base64.decode(it, Base64.DEFAULT).contentEquals(original)
+                }
                 if (data != null) deliver(Base64.decode(data, Base64.DEFAULT))
                 else {
                     val start = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
