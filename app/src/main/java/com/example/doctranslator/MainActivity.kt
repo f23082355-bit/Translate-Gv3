@@ -28,43 +28,49 @@ class MainActivity : Activity() {
     private val formats = listOf("docx", "epub", "html", "txt", "pdf")
     private val rtl get() = to in listOf("fa", "ar", "he", "iw", "ur", "ps")
 
-    private val ink = 0xFF6B5248.toInt()
-    private val cream = 0xFFF7ECDF.toInt()
-    private val coral = 0xFFEF8A73.toInt()
-    private val blue = 0xFFB7C9DB.toInt()
-    private val paper = 0xFFFFF8F0.toInt()
+    private val ink = 0xFF1F2933.toInt()
+    private val muted = 0xFF6B7280.toInt()
+    private val accent = 0xFF2F4B66.toInt()
+    private val bg = 0xFFF6F7F8.toInt()
+    private val white = 0xFFFFFFFF.toInt()
+    private val line = 0xFFD9DEE3.toInt()
     private lateinit var header: LinearLayout
     private lateinit var home: ScrollView
     private lateinit var saveButton: TextView
+    private lateinit var pickButton: TextView
+    private var picked: Uri? = null
+    private var pickedName = ""
     private var targetLang = "fa"
     private var wanted = "docx"
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun round(color: Int, stroke: Boolean = true) = GradientDrawable().apply {
-        setColor(color); cornerRadius = dp(22).toFloat()
-        if (stroke) setStroke(dp(2), ink)
+    private fun round(color: Int, border: Int = line) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(10).toFloat(); setStroke(dp(1), border)
     }
-    private fun label(t: String, size: Float = 16f) = TextView(this).apply {
-        text = t; textSize = size; setTextColor(ink); gravity = Gravity.CENTER
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private fun label(t: String, size: Float = 15f, color: Int = ink) = TextView(this).apply {
+        text = t; textSize = size; setTextColor(color); gravity = Gravity.CENTER
     }
-    private fun button(t: String, color: Int, click: () -> Unit) = label(t).apply {
-        background = round(color)
-        setPadding(dp(18), dp(12), dp(18), dp(12))
-        isClickable = true
-        setOnClickListener { click() }
-    }
+    private fun button(t: String, primary: Boolean, click: () -> Unit) =
+        label(t, 15f, if (primary) white else ink).apply {
+            background = if (primary) round(accent, accent) else round(white)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            isClickable = true
+            setOnClickListener { click() }
+        }
     private fun LinearLayout.put(v: View, width: Int = -1, height: Int = -2) =
         addView(v, LinearLayout.LayoutParams(width, height).apply { setMargins(dp(5), dp(6), dp(5), dp(6)) })
 
     /** ردیف‌های انتخاب رنگی، سه‌تا در هر ردیف */
     private fun chips(box: LinearLayout, items: List<Pair<String, String>>, selected: String, pick: (String) -> Unit) {
         val all = ArrayList<Pair<String, TextView>>()
-        fun paint(value: String) = all.forEach { (k, v) -> v.background = round(if (k == value) blue else paper) }
+        fun paint(value: String) = all.forEach { (k, v) ->
+            v.background = if (k == value) round(accent, accent) else round(white)
+            v.setTextColor(if (k == value) white else ink)
+        }
         items.chunked(3).forEach { group ->
             val row = LinearLayout(this)
             group.forEach { (value, title) ->
-                val chip = button(title, paper) { paint(value); pick(value) }
+                val chip = button(title, false) { paint(value); pick(value) }
                 all.add(value to chip)
                 row.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) })
             }
@@ -75,38 +81,37 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.statusBarColor = cream
-        window.navigationBarColor = cream
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
         header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            background = round(coral)
-            setPadding(dp(12), dp(8), dp(12), dp(16))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        header.put(ImageView(this).apply { setImageResource(R.drawable.ic_fg) }, dp(150), dp(150))
-        header.put(label("سلام! چی ترجمه کنیم؟", 22f))
+        header.put(ImageView(this).apply { setImageResource(R.drawable.ic_fg) }, dp(56), dp(56))
+        header.put(label("مترجم فایل", 20f), -2)
 
-        status = label("اول زبان و فرمت رو انتخاب کن 🐾", 15f).apply {
-            background = round(paper)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+        status = label("ابتدا فایل را انتخاب کنید.", 14f, muted).apply {
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(24))
         }
-        box.put(label("ترجمه به", 18f))
-        chips(box, listOf("fa" to "فارسی", "en" to "English", "ar" to "العربية",
-            "tr" to "Türkçe", "de" to "Deutsch", "fr" to "Français"), targetLang) { targetLang = it }
-        box.put(label("تحویل با فرمت", 18f))
-        chips(box, formats.map { it to it.uppercase() }, wanted) { wanted = it }
-        box.put(button("📄  انتخاب فایل", coral) {
-            saveButton.visibility = View.GONE
+        pickButton = button("انتخاب فایل", false) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
-        })
-        saveButton = button("💾  ذخیره فایل ترجمه‌شده", blue) { result?.let { askSave(it) } }
+        }
+        box.put(pickButton)
+        box.put(label("زبان مقصد", 13f, muted))
+        chips(box, listOf("fa" to "فارسی", "en" to "English", "ar" to "العربية",
+            "tr" to "Türkçe", "de" to "Deutsch", "fr" to "Français"), targetLang) { targetLang = it }
+        box.put(label("فرمت خروجی", 13f, muted))
+        chips(box, formats.map { it to it.uppercase() }, wanted) { wanted = it }
+        box.put(button("ترجمه", true) { startTranslation() })
+        saveButton = button("ذخیره فایل ترجمه‌شده", false) { result?.let { askSave(it) } }
         saveButton.visibility = View.GONE
         box.put(saveButton)
         home = ScrollView(this).apply { addView(box) }
@@ -118,7 +123,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setBackgroundColor(cream)
+            setBackgroundColor(bg)
         }
         root.put(header)
         root.put(status)
@@ -158,50 +163,82 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "Android")
         web.webViewClient = object : WebViewClient() {
             // فقط صفحات گوگل، چون پل جاوااسکریپت فعال است
-            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) =
-                !(r.url.scheme == "https" && r.url.host.orEmpty().endsWith(".google.com"))
+            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                if (r.url.scheme == "blob" || r.url.scheme == "data") { download(r.url.toString()); return true }
+                return !(r.url.scheme == "https" && r.url.host.orEmpty().endsWith(".google.com"))
+            }
+
+            override fun onPageStarted(v: WebView, url: String, icon: android.graphics.Bitmap?) {
+                v.evaluateJavascript(HOOK, null)
+            }
 
             override fun onPageFinished(v: WebView, url: String) {
-                // blobها را نگه می‌داریم تا بعداً قابل دانلود باشند
-                v.evaluateJavascript("if(!window._b){window._b={};var f=URL.createObjectURL.bind(URL);" +
-                        "URL.createObjectURL=function(o){var u=f(o);window._b[u]=o;return u}}", null)
+                v.evaluateJavascript(HOOK, null)
             }
         }
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>,
                                            p: FileChooserParams): Boolean {
                 val f = upload
-                if (f == null) status.text = "برگرد و اول «انتخاب فایل» رو بزن."
+                if (f == null) status.text = "ابتدا به صفحه اصلی برگردید و فایل را انتخاب کنید."
                 cb.onReceiveValue(f?.let { arrayOf(FileProviderLite.uri(it)) })
                 if (f != null) status.text = "حالا Translate و سپس Download translation را بزنید."
                 return true
             }
         }
-        web.setDownloadListener { url, _, _, _, _ ->
+        web.setDownloadListener { url, _, _, _, _ -> download(url) }
+    }
+
+    private fun download(url: String) {
+        status.text = "در حال دریافت فایل ترجمه‌شده..."
+        if (url.startsWith("http")) {
+            val cookie = CookieManager.getInstance().getCookie(url)
+            val agent = web.settings.userAgentString
+            work {
+                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                if (cookie != null) c.setRequestProperty("Cookie", cookie)
+                c.setRequestProperty("User-Agent", agent)
+                val bytes = c.inputStream.use { it.readBytes() }
+                runOnUiThread { deliver(bytes) }
+            }
+        } else {
             val u = org.json.JSONObject.quote(url)
-            web.evaluateJavascript("(async()=>{var b=(window._b||{})[$u]||await(await fetch($u)).blob();" +
-                    "var r=new FileReader();r.onload=()=>Android.save(r.result.split(',')[1]);r.readAsDataURL(b)})()", null)
+            web.evaluateJavascript(HOOK + ";window._grab($u)", null)
         }
+    }
+
+    private var lastDelivery = 0L
+
+    /** فایل دریافت‌شده را به فرمت خواسته‌شده تبدیل و ذخیره می‌کند */
+    private fun deliver(bytes: ByteArray) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastDelivery < 4000) return     // یک کلیک ممکن است از دو مسیر برسد
+        lastDelivery = now
+        status.text = "در حال ساخت خروجی..."
+            val same = upload?.extension.orEmpty()
+            val ext = if (same != "docx") same else chosen
+            work {
+                val got = File(cacheDir, "translated").apply { writeBytes(bytes) }
+                val out = File(cacheDir, "out.$ext")
+                when {
+                    ext == same -> got.copyTo(out, true)
+                    ext == "epub" -> Rich.epub(got, to, rtl, out, base)
+                    ext == "txt" -> out.writeText(org.jsoup.Jsoup.parse(Rich.html(got, to, rtl, base)).body().wholeText())
+                    else -> out.writeText(Rich.html(got, to, rtl, base))
+                }
+                runOnUiThread { if (ext == "pdf" && upload?.extension != "pdf") printPdf(out) else askSave(out) }
+            }
     }
 
     inner class Bridge {
         @JavascriptInterface
         fun save(data: String) {
-            runOnUiThread { status.text = "در حال ساخت خروجی..." }
-            val same = upload?.extension.orEmpty()
-            val ext = if (same != "docx") same else chosen
-            work {
-                val got = File(cacheDir, "translated").apply { writeBytes(Base64.decode(data, Base64.DEFAULT)) }
-                val out = File(cacheDir, "out.$ext")
-                when {
-                    ext == same -> got.copyTo(out, true)
-                    ext == "epub" -> Rich.epub(got, to, rtl, out)
-                    ext == "txt" -> out.writeText(org.jsoup.Jsoup.parse(Rich.html(got, to, rtl)).body().wholeText())
-                    else -> out.writeText(Rich.html(got, to, rtl))
-                }
-                runOnUiThread { if (ext == "pdf" && upload?.extension != "pdf") printPdf(out) else askSave(out) }
-            }
+            val bytes = Base64.decode(data, Base64.DEFAULT)
+            runOnUiThread { deliver(bytes) }
         }
+
+        @JavascriptInterface
+        fun fail(message: String) = runOnUiThread { status.text = "دانلود نشد: $message" }
     }
 
     private var chosen = "docx"
@@ -217,7 +254,7 @@ class MainActivity : Activity() {
         status.text = "ترجمه آماده است."
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
-            .putExtra(Intent.EXTRA_TITLE, "$base.$to.${f.extension}"), SAVE)
+            .putExtra(Intent.EXTRA_TITLE, "$base.${f.extension}"), SAVE)
     }
 
     private fun printPdf(htmlFile: File) {
@@ -226,7 +263,7 @@ class MainActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(v: WebView, url: String) {
                     (getSystemService(PRINT_SERVICE) as PrintManager).print(
-                        "$base.$to", v.createPrintDocumentAdapter("$base.$to"),
+                        base, v.createPrintDocumentAdapter(base),
                         PrintAttributes.Builder().build())
                 }
             }
@@ -243,13 +280,25 @@ class MainActivity : Activity() {
             val f = result ?: return
             work {
                 contentResolver.openOutputStream(uri)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
-                runOnUiThread { status.text = "هورا! ذخیره شد 🎉" }
+                runOnUiThread { status.text = "فایل ذخیره شد." }
             }
             return
         }
         val name = contentResolver.query(uri, null, null, null, null)?.use {
             if (it.moveToFirst()) it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
         } ?: return
+        picked = uri
+        pickedName = name
+        pickButton.text = name
+        saveButton.visibility = View.GONE
+        status.text = "زبان و فرمت را انتخاب کنید و «ترجمه» را بزنید."
+    }
+
+    private fun startTranslation() {
+        val uri = picked
+        if (uri == null) { status.text = "ابتدا فایل را انتخاب کنید."; return }
+        val name = pickedName
+        saveButton.visibility = View.GONE
         base = name.substringBeforeLast('.')
         to = targetLang
         chosen = wanted
@@ -277,5 +326,42 @@ class MainActivity : Activity() {
         }
     }
 
-    private companion object { const val PICK = 1; const val SAVE = 2 }
+    private companion object {
+        const val PICK = 1
+        const val SAVE = 2
+
+        // هر راهی که سایت برای دانلود blob/data استفاده کند گرفته می‌شود
+        const val HOOK = """
+(function(){
+  if (window._grab) return;
+  var blobs = {};
+  var make = URL.createObjectURL.bind(URL);
+  URL.createObjectURL = function(o){ var u = make(o); blobs[u] = o; return u; };
+  window._grab = function(u){
+    var got = blobs[u] ? Promise.resolve(blobs[u]) : fetch(u).then(function(r){ return r.blob(); });
+    got.then(function(b){
+      var r = new FileReader();
+      r.onload = function(){ Android.save(r.result.split(',')[1]); };
+      r.readAsDataURL(b);
+    }).catch(function(e){ Android.fail(String(e)); });
+  };
+  function isFile(a){ return a && a.href && /^(blob|data):/.test(a.href); }
+  var click = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function(){
+    if (isFile(this)) window._grab(this.href); else click.call(this);
+  };
+  var send = EventTarget.prototype.dispatchEvent;
+  EventTarget.prototype.dispatchEvent = function(e){
+    if (e.type === 'click' && this instanceof HTMLAnchorElement && isFile(this)) {
+      window._grab(this.href); return true;
+    }
+    return send.call(this, e);
+  };
+  document.addEventListener('click', function(e){
+    var a = e.target.closest && e.target.closest('a');
+    if (isFile(a)) { e.preventDefault(); window._grab(a.href); }
+  }, true);
+})()
+"""
+    }
 }

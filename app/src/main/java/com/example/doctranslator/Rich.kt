@@ -295,16 +295,16 @@ object Rich {
         return blocks(xml("word/document.xml").getElementsByTag("w:body").first()!!)
     }
 
-    private fun page(body: String, lang: String, rtl: Boolean) =
-        """<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" lang="$lang" dir="${if (rtl) "rtl" else "ltr"}"><head><meta charset="utf-8"/><title>Translation</title><style>img{max-width:100%;height:auto}table{border-collapse:collapse}</style></head><body>$body</body></html>"""
+    private fun page(body: String, lang: String, rtl: Boolean, title: String) =
+        """<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" lang="$lang" dir="${if (rtl) "rtl" else "ltr"}"><head><meta charset="utf-8"/><title>${esc(title)}</title><style>img{max-width:100%;height:auto}table{border-collapse:collapse}</style></head><body>$body</body></html>"""
 
-    fun html(docx: File, lang: String, rtl: Boolean) = ZipFile(docx).use { zip ->
+    fun html(docx: File, lang: String, rtl: Boolean, title: String) = ZipFile(docx).use { zip ->
         page(toBody(zip) { n, b ->
             "data:image/${n.substringAfterLast('.')};base64," + Base64.encodeToString(b, Base64.NO_WRAP)
-        }, lang, rtl)
+        }, lang, rtl, title)
     }
 
-    fun epub(docx: File, lang: String, rtl: Boolean, out: File) = ZipFile(docx).use { zip ->
+    fun epub(docx: File, lang: String, rtl: Boolean, out: File, title: String) = ZipFile(docx).use { zip ->
         val imgs = LinkedHashMap<String, ByteArray>()
         val body = toBody(zip) { n, b -> imgs[n] = b; n }
         ZipOutputStream(out.outputStream()).use { z ->
@@ -318,9 +318,9 @@ object Rich {
                 val t = n.substringAfterLast('.').lowercase().replace("jpg", "jpeg")
                 "<item id=\"i$i\" href=\"$n\" media-type=\"image/$t\"/>" }.joinToString("")
             val dir = if (rtl) " page-progression-direction=\"rtl\"" else ""
-            z.put("book.opf", """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:${java.util.UUID.randomUUID()}</dc:identifier><dc:title>Translation</dc:title><dc:language>$lang</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="n" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>$list</manifest><spine$dir><itemref idref="c"/></spine></package>""")
+            z.put("book.opf", """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:${java.util.UUID.randomUUID()}</dc:identifier><dc:title>${esc(title)}</dc:title><dc:language>$lang</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/><item id="n" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>$list</manifest><spine$dir><itemref idref="c"/></spine></package>""")
             z.put("nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>nav</title></head><body><nav epub:type="toc"><ol><li><a href="c.xhtml">Start</a></li></ol></nav></body></html>""")
-            z.put("c.xhtml", page(body, lang, rtl))
+            z.put("c.xhtml", page(body, lang, rtl, title))
             imgs.forEach { (n, b) -> z.put(n, b) }
         }
     }
