@@ -16,6 +16,8 @@ import android.view.WindowInsets
 import android.webkit.*
 import android.widget.*
 import java.io.File
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -161,6 +163,9 @@ class MainActivity : Activity() {
             userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
         }
         web.addJavascriptInterface(Bridge(), "Android")
+        // کد گیرنده قبل از همه کدهای سایت (و داخل فریم‌ها) اجرا می‌شود
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+            WebViewCompat.addDocumentStartJavaScript(web, HOOK, setOf("https://translate.google.com"))
         web.webViewClient = object : WebViewClient() {
             // فقط صفحات گوگل، چون پل جاوااسکریپت فعال است
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -334,16 +339,29 @@ class MainActivity : Activity() {
         const val HOOK = """
 (function(){
   if (window._grab) return;
-  var blobs = {};
+  var store;
+  try { store = window.top._store || (window.top._store = {map:{}, last:null}); }
+  catch (e) { store = {map:{}, last:null}; }
   var make = URL.createObjectURL.bind(URL);
-  URL.createObjectURL = function(o){ var u = make(o); blobs[u] = o; return u; };
+  URL.createObjectURL = function(o){
+    var u = make(o);
+    store.map[u] = o;
+    if (o instanceof Blob && /officedocument|pdf|octet-stream/.test(o.type)) store.last = o;
+    return u;
+  };
+  if (window.webkitURL) window.webkitURL.createObjectURL = URL.createObjectURL;
+  function read(b){
+    var r = new FileReader();
+    r.onload = function(){ Android.save(r.result.split(',')[1]); };
+    r.readAsDataURL(b);
+  }
   window._grab = function(u){
-    var got = blobs[u] ? Promise.resolve(blobs[u]) : fetch(u).then(function(r){ return r.blob(); });
-    got.then(function(b){
-      var r = new FileReader();
-      r.onload = function(){ Android.save(r.result.split(',')[1]); };
-      r.readAsDataURL(b);
-    }).catch(function(e){ Android.fail(String(e)); });
+    var b = store.map[u];
+    if (b) { read(b); return; }
+    fetch(u).then(function(r){ return r.blob(); }).then(read).catch(function(e){
+      if (store.last) read(store.last);
+      else Android.fail(u.split(':')[0] + ' / ' + Object.keys(store.map).length + ' / ' + e);
+    });
   };
   function isFile(a){ return a && a.href && /^(blob|data):/.test(a.href); }
   var click = HTMLAnchorElement.prototype.click;
