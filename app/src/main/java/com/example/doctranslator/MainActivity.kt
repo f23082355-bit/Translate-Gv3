@@ -5,6 +5,15 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.StateListAnimator
+import android.content.res.ColorStateList
+import android.graphics.Outline
+import android.view.ViewOutlineProvider
 import android.view.Gravity
 import android.view.View
 import android.os.Bundle
@@ -30,12 +39,15 @@ class MainActivity : Activity() {
     private val formats = listOf("docx", "epub", "html", "txt", "pdf")
     private val rtl get() = to in listOf("fa", "ar", "he", "iw", "ur", "ps")
 
-    private val ink = 0xFF1F2933.toInt()
-    private val muted = 0xFF6B7280.toInt()
-    private val accent = 0xFF2F4B66.toInt()
-    private val bg = 0xFFF6F7F8.toInt()
+    private val ink = 0xFF5E403C.toInt()
+    private val muted = 0xFF957C77.toInt()
+    private val bg = 0xFFF5F2F0.toInt()
     private val white = 0xFFFFFFFF.toInt()
-    private val line = 0xFFD9DEE3.toInt()
+    // هر دکمه: رنگ رویه و رنگ لبه زیرین
+    private val cream = 0xFFFFFDF9.toInt() to 0xFFD9CCC3.toInt()
+    private val mustard = 0xFFE8AE35.toInt() to 0xFFB57F12.toInt()
+    private val blue = 0xFF5F7DCB.toInt() to 0xFF3E579E.toInt()
+    private val pink = 0xFFE3948A.toInt() to 0xFFB8675F.toInt()
     private lateinit var header: LinearLayout
     private lateinit var home: ScrollView
     private lateinit var saveButton: TextView
@@ -46,19 +58,48 @@ class MainActivity : Activity() {
     private var wanted = "docx"
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun round(color: Int, border: Int = line) = GradientDrawable().apply {
-        setColor(color); cornerRadius = dp(10).toFloat(); setStroke(dp(1), border)
+    private fun shape(color: Int) = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(18).toFloat()
     }
     private fun label(t: String, size: Float = 15f, color: Int = ink) = TextView(this).apply {
         text = t; textSize = size; setTextColor(color); gravity = Gravity.CENTER
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
-    private fun button(t: String, primary: Boolean, click: () -> Unit) =
-        label(t, 15f, if (primary) white else ink).apply {
-            background = if (primary) round(accent, accent) else round(white)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            isClickable = true
-            setOnClickListener { click() }
+
+    /** دکمه برجسته: با لمس، رویه روی لبه فرو می‌رود و سایه جمع می‌شود */
+    private fun paint3d(v: TextView, c: Pair<Int, Int>) {
+        fun layers(top: Int, bottom: Int) = LayerDrawable(arrayOf(shape(c.second), shape(c.first))).apply {
+            setLayerInset(0, 0, top, 0, 0)
+            setLayerInset(1, 0, top, 0, bottom)
         }
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), layers(dp(4), dp(1)))
+            addState(intArrayOf(), layers(0, dp(5)))
+        }
+        v.background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), states, null)
+        v.setTextColor(if (c == cream) ink else white)
+        v.setPadding(dp(12), dp(11), dp(12), dp(16))
+        v.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, o: Outline) =
+                o.setRoundRect(0, 0, view.width, view.height, dp(18).toFloat())
+        }
+    }
+
+    private fun button(t: String, color: Pair<Int, Int>, click: () -> Unit) = label(t, 16f).apply {
+        paint3d(this, color)
+        val view = this
+        isClickable = true
+        // فرو رفتن متن و تغییر سایه هنگام لمس
+        stateListAnimator = StateListAnimator().apply {
+            fun anim(y: Int, z: Int) = ObjectAnimator.ofPropertyValuesHolder(view,
+                PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dp(y).toFloat()),
+                PropertyValuesHolder.ofFloat(View.TRANSLATION_Z, dp(z).toFloat())).setDuration(90)
+            addState(intArrayOf(android.R.attr.state_pressed), anim(2, -2))
+            addState(intArrayOf(), anim(0, 2))
+        }
+        elevation = dp(3).toFloat()
+        setOnClickListener { click() }
+    }
     private fun LinearLayout.put(v: View, width: Int = -1, height: Int = -2) =
         addView(v, LinearLayout.LayoutParams(width, height).apply { setMargins(dp(5), dp(6), dp(5), dp(6)) })
 
@@ -66,13 +107,12 @@ class MainActivity : Activity() {
     private fun chips(box: LinearLayout, items: List<Pair<String, String>>, selected: String, pick: (String) -> Unit) {
         val all = ArrayList<Pair<String, TextView>>()
         fun paint(value: String) = all.forEach { (k, v) ->
-            v.background = if (k == value) round(accent, accent) else round(white)
-            v.setTextColor(if (k == value) white else ink)
+            paint3d(v, if (k == value) mustard else cream)
         }
         items.chunked(3).forEach { group ->
             val row = LinearLayout(this)
             group.forEach { (value, title) ->
-                val chip = button(title, false) { paint(value); pick(value) }
+                val chip = button(title, cream) { paint(value); pick(value) }
                 all.add(value to chip)
                 row.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) })
             }
@@ -91,8 +131,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        header.put(ImageView(this).apply { setImageResource(R.drawable.ic_fg) }, dp(56), dp(56))
-        header.put(label("مترجم فایل", 20f), -2)
+        header.put(ImageView(this).apply { setImageResource(R.drawable.mascot) }, dp(120), dp(108))
+        header.put(label("مترجم فایل", 24f), -2)
 
         status = label("ابتدا فایل را انتخاب کنید.", 14f, muted).apply {
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -102,7 +142,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(24))
         }
-        pickButton = button("انتخاب فایل", false) {
+        pickButton = button("انتخاب فایل", mustard) {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
         }
@@ -112,8 +152,8 @@ class MainActivity : Activity() {
             "tr" to "Türkçe", "de" to "Deutsch", "fr" to "Français"), targetLang) { targetLang = it }
         box.put(label("فرمت خروجی", 13f, muted))
         chips(box, formats.map { it to it.uppercase() }, wanted) { wanted = it }
-        box.put(button("ترجمه", true) { startTranslation() })
-        saveButton = button("ذخیره فایل ترجمه‌شده", false) { result?.let { askSave(it) } }
+        box.put(button("ترجمه", blue) { startTranslation() })
+        saveButton = button("ذخیره فایل ترجمه‌شده", pink) { result?.let { askSave(it) } }
         saveButton.visibility = View.GONE
         box.put(saveButton)
         home = ScrollView(this).apply { addView(box) }
@@ -299,8 +339,39 @@ class MainActivity : Activity() {
         saveButton.visibility = View.VISIBLE
         status.text = "ترجمه آماده است."
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
+            .addCategory(Intent.CATEGORY_OPENABLE).setType(mime(f.extension))
             .putExtra(Intent.EXTRA_TITLE, "$base.${f.extension}"), SAVE)
+    }
+
+    private fun mime(ext: String) = when (ext) {
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "epub" -> "application/epub+zip"
+        "pdf" -> "application/pdf"
+        "html" -> "text/html"
+        "txt" -> "text/plain"
+        else -> "application/octet-stream"
+    }
+
+    /** اگر نام به شکل «book.docx (1)» شد، آن را «book (1).docx» می‌کند */
+    private fun fixName(uri: Uri, ext: String): Uri = runCatching {
+        val name = contentResolver.query(uri, null, null, null, null)!!.use {
+            it.moveToFirst()
+            it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+        }
+        val bad = Regex("(.*)\\.$ext ?(\\(\\d+\\))").matchEntire(name) ?: return@runCatching uri
+        val (stem, number) = bad.destructured
+        android.provider.DocumentsContract.renameDocument(contentResolver, uri, "$stem $number.$ext") ?: uri
+    }.getOrDefault(uri)
+
+    private fun open(uri: Uri, ext: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime(ext))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (e: android.content.ActivityNotFoundException) {
+            status.text = "فایل ذخیره شد، ولی برنامه‌ای برای باز کردن $ext روی گوشی نیست."
+        }
     }
 
     private fun printPdf(htmlFile: File) {
@@ -326,7 +397,8 @@ class MainActivity : Activity() {
             val f = result ?: return
             work {
                 contentResolver.openOutputStream(uri)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
-                runOnUiThread { status.text = "فایل ذخیره شد." }
+                val saved = fixName(uri, f.extension)
+                runOnUiThread { status.text = "فایل ذخیره شد."; open(saved, f.extension) }
             }
             return
         }
