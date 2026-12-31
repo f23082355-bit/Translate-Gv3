@@ -165,7 +165,7 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "Android")
         // کد گیرنده قبل از همه کدهای سایت (و داخل فریم‌ها) اجرا می‌شود
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-            WebViewCompat.addDocumentStartJavaScript(web, HOOK, setOf("https://translate.google.com"))
+            WebViewCompat.addDocumentStartJavaScript(web, HOOK, setOf("*"))
         web.webViewClient = object : WebViewClient() {
             // فقط صفحات گوگل، چون پل جاوااسکریپت فعال است
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
@@ -213,6 +213,7 @@ class MainActivity : Activity() {
     }
 
     private var lastDelivery = 0L
+    private val kept = LinkedHashMap<String, String>()   // آدرس blob -> محتوای آن
 
     /** فایل دریافت‌شده را به فرمت خواسته‌شده تبدیل و ذخیره می‌کند */
     private fun deliver(bytes: ByteArray) {
@@ -242,8 +243,23 @@ class MainActivity : Activity() {
             runOnUiThread { deliver(bytes) }
         }
 
+        /** فایل همان لحظه ساخته‌شدن، از هر قابی، نگه داشته می‌شود */
         @JavascriptInterface
-        fun fail(message: String) = runOnUiThread { status.text = "دانلود نشد: $message" }
+        fun keep(url: String, data: String) = runOnUiThread { kept[url] = data }
+
+        @JavascriptInterface
+        fun fail(url: String, message: String) = runOnUiThread {
+            status.text = "در حال دریافت فایل ترجمه‌شده..."
+            web.postDelayed({
+                val data = kept[url] ?: kept.values.lastOrNull()
+                if (data != null) deliver(Base64.decode(data, Base64.DEFAULT))
+                else {
+                    val start = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                    status.text = "دانلود نشد: ${url.take(60)} / start=$start / $message"
+                }
+            }, 2000)
+            Unit
+        }
     }
 
     private var chosen = "docx"
@@ -309,6 +325,8 @@ class MainActivity : Activity() {
         chosen = wanted
         status.text = "در حال آماده‌سازی..."
         upload = null
+        kept.clear()
+        lastDelivery = 0L
         work {
             val ext = name.substringAfterLast('.', "").lowercase()
             val src = File(cacheDir, "input")
@@ -339,14 +357,19 @@ class MainActivity : Activity() {
         const val HOOK = """
 (function(){
   if (window._grab) return;
-  var store;
-  try { store = window.top._store || (window.top._store = {map:{}, last:null}); }
-  catch (e) { store = {map:{}, last:null}; }
+  var store = {map:{}};
   var make = URL.createObjectURL.bind(URL);
   URL.createObjectURL = function(o){
     var u = make(o);
     store.map[u] = o;
-    if (o instanceof Blob && /officedocument|pdf|octet-stream/.test(o.type)) store.last = o;
+    try {
+      var skip = /^(image|video|audio|font)\/|javascript|css|html/;
+      if (o instanceof Blob && o.size > 500 && !skip.test(o.type) && !/^upload\./.test(o.name || '')) {
+        var k = new FileReader();
+        k.onload = function(){ Android.keep(u, k.result.split(',')[1]); };
+        k.readAsDataURL(o);
+      }
+    } catch (e) {}
     return u;
   };
   if (window.webkitURL) window.webkitURL.createObjectURL = URL.createObjectURL;
@@ -358,10 +381,8 @@ class MainActivity : Activity() {
   window._grab = function(u){
     var b = store.map[u];
     if (b) { read(b); return; }
-    fetch(u).then(function(r){ return r.blob(); }).then(read).catch(function(e){
-      if (store.last) read(store.last);
-      else Android.fail(u.split(':')[0] + ' / ' + Object.keys(store.map).length + ' / ' + e);
-    });
+    fetch(u).then(function(r){ return r.blob(); }).then(read)
+      .catch(function(e){ Android.fail(u, String(e)); });
   };
   function isFile(a){ return a && a.href && /^(blob|data):/.test(a.href); }
   var click = HTMLAnchorElement.prototype.click;
