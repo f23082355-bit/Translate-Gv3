@@ -19,3 +19,4 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies { implementation("org.jsoup:jsoup:1.18.1") }
+dependencies { implementation("androidx.webkit:webkit:1.12.1") }
